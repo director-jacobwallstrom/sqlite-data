@@ -1,7 +1,7 @@
 #if canImport(SwiftUI)
   import Combine
   import ConcurrencyExtras
-  import Sharing
+  @_spi(References) import Sharing
   import SwiftUI
 
   final class FetchBox<Value: Sendable>: Sendable {
@@ -27,7 +27,7 @@
       }
       guard isAdopted else { return }
       loadGeneration.invalidate()
-      sharedReader.projectedValue = other.sharedReader.projectedValue
+      sharedReader.adopt(other.sharedReader)
     }
 
     func subscribe(generation: SwiftUI.State<Int>) {
@@ -72,8 +72,8 @@
       }
       guard isAdopted else { return }
       loadGeneration.invalidate()
-      sharedReader.projectedValue = other.sharedReader.projectedValue
-      sectionedReader.projectedValue = other.sectionedReader.projectedValue
+      sharedReader.adopt(other.sharedReader)
+      sectionedReader.adopt(other.sectionedReader)
       sectioning.setValue(other.sectioning.value)
     }
 
@@ -95,6 +95,15 @@
     private struct Storage {
       var fetchKeyID: FetchKeyID?
       var swiftUICancellables: [AnyCancellable] = []
+    }
+  }
+
+  extension SharedReader {
+    // NB: Notifying observers during a SwiftUI view update can crash, so 'touch' afterwards.
+    fileprivate func adopt(_ other: Self) {
+      let previous = reference
+      reference = other.reference
+      DispatchQueue.main.async { previous.touch() }
     }
   }
 #endif

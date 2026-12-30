@@ -1,6 +1,7 @@
 import DependenciesTestSupport
 import Foundation
 import SQLiteData
+import Sharing
 import Testing
 
 #if canImport(SwiftUI)
@@ -215,7 +216,66 @@ import Testing
       }
     #endif
   }
+
+  #if os(macOS)
+    @MainActor @Test func animatedQueryChangeInNestedHostingView() async throws {
+      let model = Model(database: database)
+      let view = NSHostingView(
+        rootView: VStack {
+          ParentView(model: model)
+          NestedHostingView(model: model)
+        }
+      )
+      view.layoutSubtreeIfNeeded()
+      withAnimation { model.id = 2 }
+      view.layoutSubtreeIfNeeded()
+      try await Task.sleep(for: .seconds(0.1))
+      view.layoutSubtreeIfNeeded()
+      #expect(model.renderedID == 2)
+    }
+  #endif
 }
+
+#if os(macOS)
+  @MainActor @Observable private final class Model {
+    let database: any DatabaseReader
+    var id = 1
+    @ObservationIgnored var renderedID: Int?
+    init(database: any DatabaseReader) { self.database = database }
+  }
+
+  private struct ParentView: View {
+    let model: Model
+    var body: some View { RecordView(id: model.id, model: model) }
+  }
+
+  private struct RecordView: View {
+    @FetchOne var record: Record
+    let model: Model
+    init(id: Int, model: Model) {
+      _record = FetchOne(wrappedValue: Record(id: 0), Record.find(id), database: model.database)
+      self.model = model
+    }
+    var body: some View { ChildView(record: $record.sharedReader, model: model) }
+  }
+
+  private struct ChildView: View {
+    let record: SharedReader<Record>
+    let model: Model
+    var body: some View {
+      let _ = model.renderedID = record.wrappedValue.id
+      Text("Record")
+    }
+  }
+
+  private struct NestedHostingView: NSViewRepresentable {
+    let model: Model
+    func makeNSView(context: Context) -> NSHostingView<ParentView> {
+      NSHostingView(rootView: ParentView(model: model))
+    }
+    func updateNSView(_: NSHostingView<ParentView>, context: Context) {}
+  }
+#endif
 
 @Table
 private struct Record: Equatable {
